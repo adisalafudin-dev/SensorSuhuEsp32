@@ -1,7 +1,4 @@
-/*********
-    Rui Santos
-    Complete project details at https://randomnerdtutorials.com  
-  *********/
+
 
 #define ENABLE_USER_AUTH
 #define ENABLE_DATABASE
@@ -18,10 +15,10 @@
 #include <FirebaseClient.h>
 
 // Firebase Configuration 
-#define Web_API_KEY "YOUR_FIREBASE_API_KEY"
-#define DATABASE_URL "YOUR_DATABASE_URL"
-#define USER_EMAIL "YOUR_EMAIL"
-#define USER_PASS "YOUR_PASSWORD"
+#define Web_API_KEY ""
+#define DATABASE_URL ""
+#define USER_EMAIL ""
+#define USER_PASS "."
 
 #define SCREEN_WIDTH 128 // OLED display width, in pixels
 #define SCREEN_HEIGHT 32 // OLED display height, in pixels
@@ -32,8 +29,8 @@
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
 Adafruit_BME280 bme; // I2C
 
-const char* ssid = "YOUR_SSID";
-const char* password = "YOUR_PASSWORD";
+const char* ssid = "NETD_67";
+const char* password = "password123.";
 
 // NTP Configuration
 const char* ntpServer = "pool.ntp.org";
@@ -43,7 +40,6 @@ const int daylightOffset_sec = 0; // Indonesia does not observe DST
 WebSocketsClient webSocket;
 
 // Soketi Configuration
-//Konfigurasi Web Socket
 const char* host = "";
 const int port = ;
 const char* appKey = "";
@@ -84,6 +80,8 @@ int pwmResolution = 8;
 int sensData = 30;
 
 bool sensDataStreamStarted = false;
+
+void printValues();
 
 // Helper function to get formatted date and time
 String getFormattedDate() {
@@ -241,15 +239,12 @@ void setup() {
   }
   Serial.println("✅ OLED display initialized");
 
-
   // Initialize Firebase
   Serial.println("Initializing Firebase...");
   initializeApp(aClient, app, getAuth(user_auth), processData, "authTask");
   app.getApp<RealtimeDatabase>(Database);
   Database.url(DATABASE_URL);
   Serial.println("✅ Firebase initialized");
-
-
 
   // Connect to Soketi WebSocket
   String path = "/app/" + String(appKey) + "?protocol=7&client=arduino&version=1.0&flash=false";
@@ -287,49 +282,36 @@ void loop() {
     }
   }
 
-    if (app.ready() && !sensDataStreamStarted) {
-    sensDataStreamStarted = true;
-    
-    if (millis() - lastGet > 5000) {
-      lastGet = millis();
-      sensData = Database.get<int>(aClient, "/sensor/sensData", options);
-      
+  // Handle Firebase operations
+  if (app.ready()) {
+    // Get sensData from Firebase periodically (every 5 seconds)
+    static unsigned long lastSensDataGet = 0;
+    if (currentMillis - lastSensDataGet >= 5000) {
+      int newSensData = Database.get<int>(aClient, "/sensor/sensData", options);
+      if (newSensData > 0) { // Valid threshold
+        sensData = newSensData;
+        Serial.printf("🎯 Threshold updated: %d°C\n", sensData);
+      }
+      lastSensDataGet = currentMillis;
     }
-    Serial.print(sensData);
-    Serial.println("👂 Listening to Firebase for sensData changes");
-  }
-
-    if (webSocket.isConnected() && (currentMillis - lastBroadcast >= broadcastInterval)) {
-    printValues();
-    broadcastWeatherData();
     
-    // Fan control logic
+    // Fan control based on current temperature vs threshold
     float currentTemp = bme.readTemperature();
     if (!isnan(currentTemp)) {
       if (currentTemp >= sensData) {
-        ledcWrite(fanPin, 255); // Fan ON
-        Serial.printf("🌀 Fan ON - %.1f°C >= %d°C\n", currentTemp, sensData);
+        ledcWrite(fanPin, 255); // Fan ON - it's hot!
       } else {
-        ledcWrite(fanPin, 0); // Fan OFF
-        Serial.printf("⭕ Fan OFF - %.1f°C < %d°C\n", currentTemp, sensData);
+        ledcWrite(fanPin, 0); // Fan OFF - temperature below threshold
       }
     }
     
-    lastBroadcast = currentMillis;
-  }
-
-  // Handle Firebase data sending (hourly with date-based structure)
-  if (app.ready()) { 
+    // Handle Firebase data sending (hourly with date-based structure)
     if (currentMillis - lastSendTime >= sendInterval) {
       lastSendTime = currentMillis;
       
       float currentTemp = bme.readTemperature();
       float currentHumidity = bme.readHumidity();
 
-      if(currentTemp >= sensData) {
-          ledcWrite(fanPin, 255);
-      }
-      
       // Check if values are valid before sending
       if (!isnan(currentTemp) && !isnan(currentHumidity)) {
         // Get current date and hour
@@ -351,8 +333,7 @@ void loop() {
           
           Database.set<float>(aClient, logPath + "/temperature", currentTemp, processData, "Log_Temp");
           Database.set<float>(aClient, logPath + "/humidity", currentHumidity, processData, "Log_Hum");
-  Database.set<String>(aClient, logPath + "/timestamp", formatTime, processData, "Log_TimeStamp"); // Change to <String>
-          
+          Database.set<String>(aClient, logPath + "/timestamp", formatTime, processData, "Log_TimeStamp");
           
           Serial.println("✅ Firebase data sent");
           Serial.println("📝 Path: " + logPath);
@@ -437,19 +418,7 @@ void printValues() {
   // SERIAL MONITOR
   Serial.printf("T:%.1f°C | H:%.1f%% | Threshold:%d°C | Fan:%s\n", 
     temp, humidity, sensData, (temp >= sensData) ? "ON" : "OFF");
-
-
-  display.display();
-
-  // SERIAL MONITOR
-  Serial.print("Temp: ");
-  Serial.print(temp, 1);
-  Serial.print(" °C | ");
-  Serial.print("Humidity: ");
-  Serial.print(humidity, 1);
-  Serial.println(" %");
 }
-
 
 void processData(AsyncResult &aResult) {
   if (!aResult.isResult())
@@ -466,6 +435,4 @@ void processData(AsyncResult &aResult) {
 
   if (aResult.available())
     Firebase.printf("✅ Success: %s, payload: %s\n", aResult.uid().c_str(), aResult.c_str());
-
-
 }
